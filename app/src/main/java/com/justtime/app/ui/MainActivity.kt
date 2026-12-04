@@ -6,9 +6,12 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,10 +26,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -49,16 +55,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import com.justtime.app.R
 import com.justtime.app.data.JustTimePreferences
 import com.justtime.app.data.JustTimeSettings
+import com.justtime.app.data.TimeFormatOption
+import com.justtime.app.data.TimeFormatter
 import com.justtime.app.data.WidgetBackground
+import com.justtime.app.data.WidgetFontStyle
+import com.justtime.app.data.WidgetFontWeight
 import com.justtime.app.ui.theme.JustTimeTheme
 import com.justtime.app.widget.JustTimeWidgetProvider
 import kotlinx.coroutines.launch
 import java.time.Instant
-import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
@@ -81,15 +98,17 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val COLOR_OPTIONS = listOf(
+private val PRESET_COLORS = listOf(
     0xFFFFFFFF.toInt(), // White
     0xFF111111.toInt(), // Near-black
     0xFF8E8E93.toInt(), // Neutral gray
     0xFFE5C07B.toInt(), // Warm sand
-    0xFF61AFEF.toInt()  // Soft blue
+    0xFF61AFEF.toInt(), // Soft blue
+    0xFF98C379.toInt(), // Soft green
+    0xFFE06C75.toInt()  // Soft coral
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsScreen(onSaved: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -101,10 +120,15 @@ private fun SettingsScreen(onSaved: () -> Unit) {
     var textSizeSp by remember { mutableFloatStateOf(JustTimePreferences.DEFAULT_TEXT_SIZE_SP) }
     var textColorArgb by remember { mutableIntStateOf(JustTimePreferences.DEFAULT_TEXT_COLOR_ARGB) }
     var background by remember { mutableStateOf(WidgetBackground.DARK) }
-    var savedFeedback by remember { mutableStateOf(false) }
+    var fontStyle by remember { mutableStateOf(WidgetFontStyle.SANS_LIGHT) }
+    var fontWeight by remember { mutableStateOf(WidgetFontWeight.NORMAL) }
+    var timeFormat by remember { mutableStateOf(TimeFormatOption.COMPACT_DHMS) }
 
+    var savedFeedback by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
+    var showColorPicker by remember { mutableStateOf(false) }
+    var showFormatMenu by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         val current = JustTimePreferences.getSnapshot(context)
@@ -112,6 +136,9 @@ private fun SettingsScreen(onSaved: () -> Unit) {
         textSizeSp = current.textSizeSp
         textColorArgb = current.textColorArgb
         background = current.background
+        fontStyle = current.fontStyle
+        fontWeight = current.fontWeight
+        timeFormat = current.timeFormat
         loaded = true
     }
 
@@ -129,39 +156,164 @@ private fun SettingsScreen(onSaved: () -> Unit) {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(24.dp)
+                .padding(20.dp)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            Text(
-                text = "JustTime",
-                style = MaterialTheme.typography.headlineSmall
-            )
-
-            // Starting Date
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Starting date", style = MaterialTheme.typography.labelMedium)
-                OutlinedButton(
-                    onClick = { showDatePicker = true },
-                    modifier = Modifier.fillMaxWidth()
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF111111)),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(startDateTime.toLocalDate().format(dateFormatter))
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_launcher_foreground),
+                        contentDescription = "JustTime logo",
+                        modifier = Modifier.size(34.dp)
+                    )
+                }
+                Text(
+                    text = "JustTime",
+                    style = MaterialTheme.typography.headlineSmall
+                )
+            }
+
+            // Live Preview Box
+            val previewBg = when (background) {
+                WidgetBackground.TRANSPARENT -> Color(0xFF2C2C2E)
+                WidgetBackground.DARK -> Color(0xFF111111)
+                WidgetBackground.LIGHT -> Color(0xFFF7F7F7)
+            }
+            val previewFamily = when (fontStyle) {
+                WidgetFontStyle.SANS, WidgetFontStyle.SANS_LIGHT, WidgetFontStyle.CONDENSED -> FontFamily.SansSerif
+                WidgetFontStyle.SERIF -> FontFamily.Serif
+                WidgetFontStyle.MONOSPACE -> FontFamily.Monospace
+            }
+            val previewWeight = when {
+                fontWeight == WidgetFontWeight.BOLD -> FontWeight.Bold
+                fontStyle == WidgetFontStyle.SANS_LIGHT -> FontWeight.Light
+                else -> FontWeight.Normal
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(previewBg)
+                    .padding(vertical = 20.dp, horizontal = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = TimeFormatter.formatElapsed(startMillis, System.currentTimeMillis(), timeFormat),
+                    color = Color(textColorArgb),
+                    fontSize = textSizeSp.sp,
+                    fontFamily = previewFamily,
+                    fontWeight = previewWeight,
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            // Starting Date & Time
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Starting date", style = MaterialTheme.typography.labelMedium)
+                    OutlinedButton(
+                        onClick = { showDatePicker = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(startDateTime.toLocalDate().format(dateFormatter))
+                    }
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Starting time", style = MaterialTheme.typography.labelMedium)
+                    OutlinedButton(
+                        onClick = { showTimePicker = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(startDateTime.toLocalTime().format(timeFormatter))
+                    }
                 }
             }
 
-            // Starting Time
+            // Time Format
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Starting time", style = MaterialTheme.typography.labelMedium)
-                OutlinedButton(
-                    onClick = { showTimePicker = true },
-                    modifier = Modifier.fillMaxWidth()
+                Text("Time format", style = MaterialTheme.typography.labelMedium)
+                Box {
+                    OutlinedButton(
+                        onClick = { showFormatMenu = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("${timeFormat.label}  (${timeFormat.example})")
+                    }
+                    DropdownMenu(
+                        expanded = showFormatMenu,
+                        onDismissRequest = { showFormatMenu = false }
+                    ) {
+                        TimeFormatOption.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(option.label, style = MaterialTheme.typography.bodyMedium)
+                                        Text(option.example, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                                    }
+                                },
+                                onClick = {
+                                    timeFormat = option
+                                    showFormatMenu = false
+                                    savedFeedback = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Font Style
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Font style", style = MaterialTheme.typography.labelMedium)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(startDateTime.toLocalTime().format(timeFormatter))
+                    WidgetFontStyle.entries.forEach { styleOption ->
+                        FilterChip(
+                            selected = fontStyle == styleOption,
+                            onClick = {
+                                fontStyle = styleOption
+                                savedFeedback = false
+                            },
+                            label = { Text(styleOption.label) }
+                        )
+                    }
+                }
+            }
+
+            // Font Weight
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Font weight", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    WidgetFontWeight.entries.forEach { weightOption ->
+                        FilterChip(
+                            selected = fontWeight == weightOption,
+                            onClick = {
+                                fontWeight = weightOption
+                                savedFeedback = false
+                            },
+                            label = { Text(weightOption.label) }
+                        )
+                    }
                 }
             }
 
             // Text Size
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = "Text size: ${textSizeSp.roundToInt()} sp",
                     style = MaterialTheme.typography.labelMedium
@@ -172,19 +324,23 @@ private fun SettingsScreen(onSaved: () -> Unit) {
                         textSizeSp = it
                         savedFeedback = false
                     },
-                    valueRange = 14f..44f
+                    valueRange = 12f..44f
                 )
             }
 
-            // Text Color
+            // Text Color + Custom Picker
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Text color", style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    COLOR_OPTIONS.forEach { argb ->
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PRESET_COLORS.forEach { argb ->
                         val selected = argb == textColorArgb
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(32.dp)
                                 .clip(CircleShape)
                                 .background(Color(argb))
                                 .border(
@@ -199,11 +355,14 @@ private fun SettingsScreen(onSaved: () -> Unit) {
                                 }
                         )
                     }
+                    OutlinedButton(onClick = { showColorPicker = true }) {
+                        Text("Custom")
+                    }
                 }
             }
 
             // Background
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Background", style = MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     WidgetBackground.entries.forEach { option ->
@@ -219,7 +378,7 @@ private fun SettingsScreen(onSaved: () -> Unit) {
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             Button(
                 onClick = {
@@ -230,7 +389,10 @@ private fun SettingsScreen(onSaved: () -> Unit) {
                                 startTimestampMillis = startMillis,
                                 textSizeSp = textSizeSp,
                                 textColorArgb = textColorArgb,
-                                background = background
+                                background = background,
+                                fontStyle = fontStyle,
+                                fontWeight = fontWeight,
+                                timeFormat = timeFormat
                             )
                         )
                         onSaved()
@@ -305,6 +467,116 @@ private fun SettingsScreen(onSaved: () -> Unit) {
                             }
                         ) { Text("OK") }
                     }
+                }
+            }
+        }
+    }
+
+    if (showColorPicker) {
+        CustomColorDialog(
+            initialColorArgb = textColorArgb,
+            onDismiss = { showColorPicker = false },
+            onConfirm = { newArgb ->
+                textColorArgb = newArgb
+                savedFeedback = false
+                showColorPicker = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun CustomColorDialog(
+    initialColorArgb: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (Int) -> Unit
+) {
+    val initial = Color(initialColorArgb)
+    var red by remember { mutableFloatStateOf(initial.red * 255f) }
+    var green by remember { mutableFloatStateOf(initial.green * 255f) }
+    var blue by remember { mutableFloatStateOf(initial.blue * 255f) }
+    var hexInput by remember {
+        mutableStateOf(String.format("#%06X", initialColorArgb and 0xFFFFFF))
+    }
+
+    val currentColor = Color(
+        red = red.roundToInt().coerceIn(0, 255),
+        green = green.roundToInt().coerceIn(0, 255),
+        blue = blue.roundToInt().coerceIn(0, 255),
+        alpha = 255
+    )
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = RoundedCornerShape(16.dp), tonalElevation = 6.dp) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Custom color", style = MaterialTheme.typography.titleMedium)
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(currentColor)
+                        .border(1.dp, Color.Gray.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                )
+
+                OutlinedTextField(
+                    value = hexInput,
+                    onValueChange = { input ->
+                        hexInput = input
+                        val cleaned = input.trim().removePrefix("#")
+                        if (cleaned.length == 6) {
+                            cleaned.toIntOrNull(16)?.let { rgb ->
+                                red = ((rgb shr 16) and 0xFF).toFloat()
+                                green = ((rgb shr 8) and 0xFF).toFloat()
+                                blue = (rgb and 0xFF).toFloat()
+                            }
+                        }
+                    },
+                    label = { Text("Hex (#RRGGBB)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Text("R: ${red.roundToInt()}", style = MaterialTheme.typography.labelSmall)
+                Slider(
+                    value = red,
+                    onValueChange = {
+                        red = it
+                        hexInput = String.format("#%02X%02X%02X", red.roundToInt(), green.roundToInt(), blue.roundToInt())
+                    },
+                    valueRange = 0f..255f
+                )
+
+                Text("G: ${green.roundToInt()}", style = MaterialTheme.typography.labelSmall)
+                Slider(
+                    value = green,
+                    onValueChange = {
+                        green = it
+                        hexInput = String.format("#%02X%02X%02X", red.roundToInt(), green.roundToInt(), blue.roundToInt())
+                    },
+                    valueRange = 0f..255f
+                )
+
+                Text("B: ${blue.roundToInt()}", style = MaterialTheme.typography.labelSmall)
+                Slider(
+                    value = blue,
+                    onValueChange = {
+                        blue = it
+                        hexInput = String.format("#%02X%02X%02X", red.roundToInt(), green.roundToInt(), blue.roundToInt())
+                    },
+                    valueRange = 0f..255f
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    TextButton(onClick = { onConfirm(currentColor.toArgb()) }) { Text("Apply") }
                 }
             }
         }

@@ -7,14 +7,20 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
-import android.os.Build
+import android.graphics.Typeface
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.StyleSpan
+import android.text.style.TypefaceSpan
 import android.util.TypedValue
+import android.os.Build
 import android.widget.RemoteViews
 import com.justtime.app.R
 import com.justtime.app.data.JustTimePreferences
 import com.justtime.app.data.JustTimeSettings
 import com.justtime.app.data.TimeFormatter
 import com.justtime.app.data.WidgetBackground
+import com.justtime.app.data.WidgetFontWeight
 import com.justtime.app.ui.WidgetMenuActivity
 import kotlinx.coroutines.runBlocking
 
@@ -58,8 +64,7 @@ class JustTimeWidgetProvider : AppWidgetProvider() {
                     context.startService(intent)
                 }
             } catch (_: Exception) {
-                // Android 12+ may restrict background FGS starts in rare states;
-                // widget still refreshes when opened or via standard update cycle.
+                // Android 12+ may restrict background FGS starts in rare states.
             }
         }
 
@@ -82,7 +87,31 @@ class JustTimeWidgetProvider : AppWidgetProvider() {
                 JustTimePreferences.getSnapshot(context)
             }
             val now = System.currentTimeMillis()
-            val formatted = TimeFormatter.formatElapsed(settings.startTimestampMillis, now)
+            val formatted = TimeFormatter.formatElapsed(
+                startTimestampMillis = settings.startTimestampMillis,
+                nowTimestampMillis = now,
+                format = settings.timeFormat
+            )
+
+            val styledText = SpannableString(formatted).apply {
+                setSpan(
+                    TypefaceSpan(settings.fontStyle.familyName),
+                    0,
+                    length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+                val style = if (settings.fontWeight == WidgetFontWeight.BOLD) {
+                    Typeface.BOLD
+                } else {
+                    Typeface.NORMAL
+                }
+                setSpan(
+                    StyleSpan(style),
+                    0,
+                    length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+            }
 
             val menuIntent = Intent(context, WidgetMenuActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -102,7 +131,7 @@ class JustTimeWidgetProvider : AppWidgetProvider() {
 
             for (appWidgetId in appWidgetIds) {
                 val views = RemoteViews(context.packageName, R.layout.widget_just_time).apply {
-                    setTextViewText(R.id.widget_timer_text, formatted)
+                    setTextViewText(R.id.widget_timer_text, styledText)
                     setTextViewTextSize(
                         R.id.widget_timer_text,
                         TypedValue.COMPLEX_UNIT_SP,
