@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">JustTime</string>
+    <string name="widget_description">Minimal elapsed time counter</string>
+    <string name="notification_channel_name">Widget Timer</string>
+    <string name="notification_title">JustTime widget active</string>
+</resources>
